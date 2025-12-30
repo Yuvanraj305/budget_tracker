@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Budget Tracker Pro+</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- Charts -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<!-- PDF Export -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+*{box-sizing:border-box;font-family:Arial;margin:0;padding:0}
+body{
+    background:linear-gradient(135deg,#74ebd5,#9face6);
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    padding:10px;
+}
+.navbar{
+    width:100%;max-width:520px;
+    display:flex;justify-content:space-around;
+    background:#3498db;padding:12px;
+    border-radius:10px;margin-bottom:15px;
+}
+.navbar button{
+    background:none;border:none;color:white;
+    cursor:pointer;padding:6px 10px;
+}
+.navbar button.active{
+    background:rgba(255,255,255,.4);
+    border-radius:6px;
+}
+
+.app{
+    background:white;width:100%;max-width:1150px;
+    height:650px;
+    padding:30px;border-radius:20px;
+    box-shadow:0 15px 35px rgba(0,0,0,.25);
+}
+.app.dark{background:#1e1e1e;color:white}
+.app.dark input{background:#2c2c2c;color:white}
+.app.dark li{background:#2a2a2a}
+
+h2{text-align:center;margin-bottom:10px}
+
+input,button{
+    width:100%;padding:12px;margin:6px 0;
+    border-radius:6px;border:1px solid #ccc;
+}
+button.primary{
+    background:#3498db;color:white;border:none;cursor:pointer;
+}
+
+.summary{display:flex;justify-content:space-between;margin-top:10px}
+.summary div{
+    width:48%;padding:12px;border-radius:10px;text-align:center
+}
+.income{background:#eafff3;color:#27ae60}
+.expense{background:#ffecec;color:#c0392b}
+.balance{background:#eef3ff;color:#2980b9}
+
+.progress{
+    height:14px;background:#ddd;border-radius:10px;
+    overflow:hidden;margin-top:8px
+}
+.progress-fill{
+    height:100%;width:0%;
+    background:#2ecc71;transition:.3s
+}
+
+.section{display:none}
+.section.show{display:block}
+
+ul{list-style:none;max-height:220px;overflow:auto;margin-top:10px}
+li{
+    display:flex;justify-content:space-between;
+    padding:10px;margin:6px 0;
+    background:#f6f6f6;border-left:5px solid
+}
+.income-item{border-color:#27ae60}
+.expense-item{border-color:#c0392b}
+.delete{color:red;cursor:pointer}
+
+canvas{margin-top:20px;max-height:300px}
+</style>
+</head>
+
+<body>
+
+<!-- NAVBAR -->
+<div class="navbar">
+    <button class="active" onclick="show('home',this)">Home</button>
+    <button onclick="show('income',this)">Income</button>
+    <button onclick="show('expense',this)">Expense</button>
+    <button onclick="show('summary',this)">Summary</button>
+    <button onclick="show('history',this)">History</button>
+</div>
+
+<div class="app" id="app">
+<h2>Budget Tracker</h2>
+<button class="primary" onclick="toggleTheme()">🌙 Toggle Theme</button>
+
+<!-- HOME -->
+<div id="homeSection" class="section show">
+    <label><b>Select Month</b></label>
+    <input type="month" id="homeMonth">
+
+    <div class="summary">
+        <div class="income"><h4>Income</h4><p id="hIncome">₹0</p></div>
+        <div class="expense"><h4>Expense</h4><p id="hExpense">₹0</p></div>
+    </div>
+
+    <h3 style="text-align:center;margin:10px">
+        Balance: ₹<span id="hBalance">0</span>
+    </h3>
+
+    <small id="limitText">Monthly Limit: ₹0</small>
+    <div class="progress">
+        <div class="progress-fill" id="progressFill"></div>
+    </div>
+
+    <button class="primary" onclick="exportCSV()">⬇ Export Month CSV</button>
+</div>
+
+<!-- INCOME -->
+<div id="incomeSection" class="section">
+    <input id="iText" placeholder="Description">
+    <input id="iAmount" type="number" placeholder="Amount">
+    <input id="iMonth" type="month">
+    <button class="primary" onclick="add('income')">Add Income</button>
+</div>
+
+<!-- EXPENSE -->
+<div id="expenseSection" class="section">
+    <input id="eText" placeholder="Description">
+    <input id="eAmount" type="number" placeholder="Amount">
+    <input id="eMonth" type="month">
+    <input id="eLimit" type="number" placeholder="Monthly Budget Limit">
+    <button class="primary" onclick="add('expense')">Add Expense</button>
+</div>
+
+<!-- SUMMARY -->
+<div id="summarySection" class="section">
+    <h3 style="text-align:center">Monthly Summary</h3>
+
+    <div class="summary">
+        <div class="income"><h4>Income</h4><p id="sIncome">₹0</p></div>
+        <div class="expense"><h4>Expense</h4><p id="sExpense">₹0</p></div>
+    </div>
+
+    <div class="summary">
+        <div class="balance"><h4>Balance</h4><p id="sBalance">₹0</p></div>
+        <div class="income"><h4>Savings</h4><p><span id="savings">0</span>%</p></div>
+    </div>
+
+    <canvas id="summaryChart"></canvas>
+</div>
+
+<!-- HISTORY -->
+<div id="historySection" class="section">
+    <h4>Transaction History</h4>
+    <ul id="list"></ul>
+
+    <h4>Income vs Expense</h4>
+    <canvas id="chartCanvas"></canvas>
+</div>
+
+</div>
+
+<script>
+let data = JSON.parse(localStorage.getItem("data")) || [];
+let chart, summaryChart;
+
+homeMonth.value = new Date().toISOString().slice(0,7);
+homeMonth.onchange = updateAll;
+
+function toggleTheme(){
+    app.classList.toggle("dark");
+}
+
+function show(sec, btn){
+    document.querySelectorAll('.section').forEach(s=>s.classList.remove('show'));
+    document.getElementById(sec+'Section').classList.add('show');
+    document.querySelectorAll('.navbar button').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    updateAll();
+}
+
+function monthIncome(m){
+    return data.filter(t=>t.type==='income' && t.month===m)
+               .reduce((a,b)=>a+b.amount,0);
+}
+function monthExpense(m){
+    return data.filter(t=>t.type==='expense' && t.month===m)
+               .reduce((a,b)=>a+b.amount,0);
+}
+
+function add(type){
+    let text,amount,month;
+    if(type==='income'){
+        text=iText.value; amount=+iAmount.value; month=iMonth.value;
+    }else{
+        text=eText.value; amount=+eAmount.value; month=eMonth.value;
+        let limit=+eLimit.value;
+        if(limit) localStorage.setItem("limit_"+month,limit);
+
+        let used=monthExpense(month);
+        let saved=+localStorage.getItem("limit_"+month);
+        if(saved && used+amount>saved) return alert("❌ Budget limit exceeded");
+        if(saved && used+amount>saved*0.8) alert("⚠ 80% budget used");
+    }
+    if(!text||!amount||!month) return alert("Fill all fields");
+
+    data.push({id:Date.now(),text,amount,type,month});
+    localStorage.setItem("data",JSON.stringify(data));
+    updateAll();
+}
+
+function updateAll(){
+    let m = homeMonth.value;
+    let inc = monthIncome(m);
+    let exp = monthExpense(m);
+    let bal = inc-exp;
+
+    hIncome.innerText="₹"+inc;
+    hExpense.innerText="₹"+exp;
+    hBalance.innerText=bal;
+
+    sIncome.innerText="₹"+inc;
+    sExpense.innerText="₹"+exp;
+    sBalance.innerText="₹"+bal;
+    savings.innerText = inc ? Math.round((bal/inc)*100) : 0;
+
+    let limit = +localStorage.getItem("limit_"+m)||0;
+    limitText.innerText = "Monthly Limit: ₹"+limit;
+    let percent = limit ? Math.min((exp/limit)*100,100) : 0;
+    progressFill.style.width = percent+"%";
+    progressFill.style.background = percent>80 ? "#e74c3c" : "#2ecc71";
+
+    list.innerHTML="";
+    data.filter(t=>t.month===m).forEach(t=>{
+        let li=document.createElement("li");
+        li.className=t.type+'-item';
+        li.innerHTML=`${t.text} ₹${t.amount}
+        <span class="delete" onclick="del(${t.id})">✖</span>`;
+        list.appendChild(li);
+    });
+
+    drawCharts(inc,exp);
+}
+
+function drawCharts(inc,exp){
+    if(chart) chart.destroy();
+    chart=new Chart(chartCanvas,{
+        type:'doughnut',
+        data:{
+            labels:['Income','Expense'],
+            datasets:[{data:[inc,exp],backgroundColor:['#2ecc71','#e74c3c']}]
+        }
+    });
+
+    if(summaryChart) summaryChart.destroy();
+    summaryChart=new Chart(summaryChart,{
+        type:'bar',
+        data:{
+            labels:['Income','Expense'],
+            datasets:[{data:[inc,exp],backgroundColor:['#2ecc71','#e74c3c']}]
+        }
+    });
+}
+
+function exportCSV(){
+    let m = homeMonth.value;
+    let rows = [["Type","Description","Amount","Month"]];
+    data.filter(t=>t.month===m).forEach(t=>{
+        rows.push([t.type,t.text,t.amount,t.month]);
+    });
+    if(rows.length===1) return alert("No data");
+
+    let csv = rows.map(r=>r.join(",")).join("\n");
+    let blob = new Blob([csv], { type: "text/csv" });
+    let a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "budget_" + m + ".csv";
+    a.click();
+}
+
+function del(id){
+    data = data.filter(t=>t.id!==id);
+    localStorage.setItem("data",JSON.stringify(data));
+    updateAll();
+}
+</script>
+
+</body>
+</html>
